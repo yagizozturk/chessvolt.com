@@ -25,6 +25,7 @@ import type { PlatformGame } from "@/features/game-analysis/types/platform-game"
 import { analyzePgnWithStockfish } from "@/features/game-analysis/utilities/analyze-pgn-with-stockfish";
 import { getMistakesByPly } from "@/features/game-analysis/utilities/get-mistakes-by-ply";
 import { getRatingLabel } from "@/features/game-analysis/utilities/get-rating-label";
+import { hasMissingReviewQuestions } from "@/features/game-analysis/utilities/has-missing-review-questions";
 import { MAX_HINT_COUNT } from "@/features/move-sequence/hooks/use-move-sequence-controller";
 import { FavoriteButton } from "@/features/user-favorites/components/favorite-button";
 import type { MoveSequenceCompleteDialogStats } from "@/features/user-sequence-attempt/types/sequence-complete-dialog-stats";
@@ -43,6 +44,9 @@ import animationData from "@/public/images/animations/animation-rocjet-launch.js
 
 // Diğer iyi hamle success dialog açılmadan önce bu süre kadar board'da kalır.
 const ALTERNATIVE_REVEAL_DURATION_MS = 2500;
+
+// Oyuncunun hataları analizde var ama soruları kaydedilmemişse "No mistakes" yerine gösterilir.
+const MISSING_QUESTIONS_MESSAGE = "This game's mistakes were not saved. Analyze it again.";
 
 // Oyuncu iki iyi hamleden birini bulunca gösterilecek diğeri.
 type AlternativeReveal = { foundSan: string; uci: string; san: string };
@@ -273,6 +277,8 @@ export default function GameAnalysisController({
   // Seçili hatanın tam çifti: kayıtlı hata ve ona karşılık gelen kritik an.
   const activeMistake = mistakesByPly.find((item) => item.mistake.id === activeMistakeId) ?? null;
   const playerColor = game ? getPlayerColorFromPgn(game.pgn, username) : null;
+  // Yarım kalmış bir kayıt (hatalar var, sorular yok) tekrar analiz edilebilir; oyun "No mistakes" görünmez.
+  const questionsMissing = analysis !== null && hasMissingReviewQuestions(analysis, playerColor);
   const youAreBlack = playerColor === "b" || (playerColor === null && mistakesByPly[0]?.moment.turn === "b");
   const bottomPlayer = youAreBlack ? game?.black : game?.white; // Alt oyuncu.
   const topPlayer = youAreBlack ? game?.white : game?.black; // Üst oyuncu.
@@ -550,7 +556,7 @@ export default function GameAnalysisController({
                 activeMistakeId={activeMistake?.mistake.id ?? null}
                 completedMistakeIds={completedMistakeIds}
                 isLoading={analysisEngine !== null}
-                error={null}
+                error={questionsMissing && analysisEngine === null ? MISSING_QUESTIONS_MESSAGE : null}
                 hasResult={analysis !== null}
                 onSelectMistake={handleSelectMistake}
               />
@@ -558,7 +564,7 @@ export default function GameAnalysisController({
           ) : null}
 
           {/* ====== Analyze Button ====== */}
-          {!isLoading && !analysis ? (
+          {!isLoading && (!analysis || questionsMissing) ? (
             <div className="mt-auto flex shrink-0 flex-col gap-2">
               <Button
                 type="button"
@@ -567,7 +573,7 @@ export default function GameAnalysisController({
                 onClick={() => void analyzeWithStockfish()}
               >
                 {analysisEngine === "local" ? <Spinner data-icon="inline-start" /> : null}
-                {analysisEngine === "local" ? "Analyzing Game…" : "Analyze Game"}
+                {analysisEngine === "local" ? "Analyzing Game…" : analysis ? "Analyze Again" : "Analyze Game"}
               </Button>
             </div>
           ) : null}

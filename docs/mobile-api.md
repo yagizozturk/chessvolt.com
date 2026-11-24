@@ -122,6 +122,9 @@ All endpoints require a signed-in user.
    `GET /http/game-analysis/lichess-games?username=…`, using `chesscomUsername` / `lichessUsername` from the profile.
 2. Open a game: `GET /http/game-analysis/{gameId}` with the Chess.com `uuid` or the Lichess `id`.
    - `data` is not `null`: show it. It was analyzed before, on web or mobile.
+   - `questions` is empty although `criticalMoments` has moments of the player's color with a non-empty `bestUci`:
+     an earlier save lost the mistakes. Do not show "no mistakes"; offer to analyze the game again. The web checks this
+     with `features/game-analysis/utilities/has-missing-review-questions.ts`.
    - `data` is `null`: analyze it with Stockfish on the device, then save the result with
      `POST /http/game-analysis/analyze-game/stockfish`. The server does not analyze games.
    - Always send `username` = the player's name on that platform. Mistakes are only created for that player's moves.

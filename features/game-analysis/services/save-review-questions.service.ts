@@ -8,23 +8,16 @@ import {
 import type {
   GameAnalysisMistake,
   GameAnalysisMistakePayload,
-  GameAnalysisMistakeQuality,
 } from "@/features/game-analysis-mistakes/types/game-analysis-mistake";
 import type { CriticalMoment } from "@/features/game-analysis/types/critical-moment";
 import type { GameAnalysisSource } from "@/features/game-analysis/types/game-analysis-source";
+import { getReviewQuestionQuality } from "@/features/game-analysis/utilities/get-review-question-quality";
 import { createMoveSequences, deleteMoveSequences } from "@/features/move-sequence/services/move-sequence.service";
 import type { CreateMoveSequenceInput } from "@/features/move-sequence/types/move-sequence";
 import { getPlayerColorFromPgn } from "@/lib/chess/getPlayerColorFromPgn";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const SAVE_REVIEW_QUESTIONS_ERROR = "Failed to save the review questions";
-
-// The DB check constraint only allows mistake | blunder; the miss label lives in the analysis JSON.
-function toQuestionQuality(quality: CriticalMoment["quality"]): GameAnalysisMistakeQuality | null {
-  if (quality === "blunder") return "blunder";
-  if (quality === "mistake" || quality === "miss") return "mistake";
-  return null;
-}
 
 /**
  * Turns the player's own critical moments into review questions, each with a move sequence to practise.
@@ -58,9 +51,9 @@ export async function saveReviewQuestions(input: {
   // moveSequence ve mistakes datası arraylere eklenir.
   // ================================================================================================
   for (const moment of input.moments) {
-    const bestUci = moment.bestUci.trim();
-    const quality = toQuestionQuality(moment.quality);
-    if (moment.turn !== userColor || !bestUci || !quality) continue;
+    // İstemci de aynı kuralla eksik soruları tespit eder (hasMissingReviewQuestions).
+    const quality = getReviewQuestionQuality(moment, userColor);
+    if (!quality) continue;
 
     let moveSequenceId = sequenceIdByPly.get(moment.ply);
     if (!moveSequenceId) {
@@ -71,7 +64,7 @@ export async function saveReviewQuestions(input: {
         userId: input.userId,
         initialFen: moment.fen,
         displayFen: moment.fen,
-        moves: bestUci,
+        moves: moment.bestUci.trim(),
       });
     }
 
