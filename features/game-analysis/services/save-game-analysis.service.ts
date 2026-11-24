@@ -14,6 +14,15 @@ export async function getGameAnalysis(
   return gameAnalysisRepo.findByUserSourceAndGameId(supabase, userId, source, gameId);
 }
 
+export async function hasGameAnalysis(
+  supabase: SupabaseClient,
+  userId: string,
+  source: GameAnalysisSource,
+  gameId: string,
+): Promise<boolean> {
+  return gameAnalysisRepo.existsByUserSourceAndGameId(supabase, userId, source, gameId);
+}
+
 // ================================================================================================
 // Oyun analizini DB'ye kaydetmek için repo ile konuşur.
 // ================================================================================================

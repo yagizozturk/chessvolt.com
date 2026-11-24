@@ -1,9 +1,6 @@
 import { errorResponse, requireAuth, successResponse, withErrorHandler } from "@/api-client/route-handler";
 import { MAX_GAME_ID_LENGTH, MAX_GAME_PLIES, MAX_PGN_LENGTH } from "@/features/game-analysis/constants/analysis-limits";
-import { toGameAnalysisWithMistakes } from "@/features/game-analysis/mapper/game-analysis.mapper";
-import { getFavoritedMistakeIds } from "@/features/game-analysis/services/get-favorited-mistake-ids.service";
-import { saveGameAnalysis } from "@/features/game-analysis/services/save-game-analysis.service";
-import { saveReviewQuestions } from "@/features/game-analysis/services/save-review-questions.service";
+import { saveGameAnalysisWithMistakes } from "@/features/game-analysis/services/save-game-analysis-with-mistakes.service";
 import { parseAnalysis } from "@/features/game-analysis/utilities/parse-analysis";
 import { MAX_PLATFORM_USERNAME_LENGTH } from "@/features/profile/constants/profile-limits";
 import { getMovesFromPgn } from "@/lib/chess/getMovesFromPgn";
@@ -47,37 +44,19 @@ async function handlePOST(req: Request) {
   const analysis = parseAnalysis(body.analysis, moves);
   if (!analysis) return errorResponse("Invalid local analysis", 400);
 
-  // analiz datası kaydedilir.
-  const saved = await saveGameAnalysis(auth.supabase, {
+  // Analiz ve oyuncunun hataları birlikte kaydedilir. Hatalar kaydedilemezse istek 500 döner ve yeni analiz
+  // tutulmaz; oyun "no mistakes" gibi görünmez, tekrar analiz edilebilir.
+  const saved = await saveGameAnalysisWithMistakes({
+    supabase: auth.supabase,
     userId: auth.user.id,
-    gameId,
+    username,
+    pgn,
     source: SOURCE,
-    data: analysis,
+    gameId,
+    analysis,
   });
 
-  if (!saved) return errorResponse("Failed to save game analysis", 500);
-
-  const mistakesToSave = username
-    ? await saveReviewQuestions({
-        supabase: auth.supabase,
-        userId: auth.user.id,
-        username,
-        pgn,
-        source: SOURCE,
-        gameId,
-        gameAnalysisId: saved.id,
-        moments: analysis.criticalMoments,
-      })
-    : [];
-
-  return successResponse(
-    toGameAnalysisWithMistakes(
-      analysis.moveCount,
-      analysis.criticalMoments,
-      mistakesToSave,
-      await getFavoritedMistakeIds(auth.supabase, auth.user.id, mistakesToSave),
-    ),
-  );
+  return successResponse(saved);
 }
 
 export const POST = withErrorHandler(handlePOST);

@@ -25,6 +25,10 @@ export async function createMoveSequences(
   return moveSequenceRepo.createMany(supabase, inputs);
 }
 
+export async function deleteMoveSequences(supabase: SupabaseClient, ids: string[]): Promise<boolean> {
+  return moveSequenceRepo.removeMany(supabase, ids);
+}
+
 export async function updateMoveSequence(
   supabase: SupabaseClient,
   id: string,

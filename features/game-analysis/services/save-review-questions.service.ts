@@ -12,10 +12,12 @@ import type {
 } from "@/features/game-analysis-mistakes/types/game-analysis-mistake";
 import type { CriticalMoment } from "@/features/game-analysis/types/critical-moment";
 import type { GameAnalysisSource } from "@/features/game-analysis/types/game-analysis-source";
-import { createMoveSequences } from "@/features/move-sequence/services/move-sequence.service";
+import { createMoveSequences, deleteMoveSequences } from "@/features/move-sequence/services/move-sequence.service";
 import type { CreateMoveSequenceInput } from "@/features/move-sequence/types/move-sequence";
 import { getPlayerColorFromPgn } from "@/lib/chess/getPlayerColorFromPgn";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+const SAVE_REVIEW_QUESTIONS_ERROR = "Failed to save the review questions";
 
 // The DB check constraint only allows mistake | blunder; the miss label lives in the analysis JSON.
 function toQuestionQuality(quality: CriticalMoment["quality"]): GameAnalysisMistakeQuality | null {
@@ -24,6 +26,10 @@ function toQuestionQuality(quality: CriticalMoment["quality"]): GameAnalysisMist
   return null;
 }
 
+/**
+ * Turns the player's own critical moments into review questions, each with a move sequence to practise.
+ * Saves all of them or throws: a partial or empty result would make the game read as "no mistakes".
+ */
 export async function saveReviewQuestions(input: {
   supabase: SupabaseClient;
   userId: string;
@@ -81,23 +87,28 @@ export async function saveReviewQuestions(input: {
     });
   }
 
+  if (mistakesToSave.length === 0) return [];
+
   // ================================================================================================
-  // moveSequence ve mistakes datası için servis çalıştırılır.
+  // moveSequence ve mistakes datası için servis çalıştırılır. Repository'ler hatayı loglayıp boş döner;
+  // eksik sonuç burada hataya çevrilir.
   // ================================================================================================
-  if (sequencesToCreate.length > 0) {
-    const created = await createMoveSequences(createAdminClient(), sequencesToCreate);
-    const createdIds = new Set(created.map((sequence) => sequence.id));
-    if (createdIds.size !== sequencesToCreate.length) {
-      const reusable = new Set(sequenceIdByPly.values());
-      const saved = await upsertGameAnalysisMistakes(
-        input.supabase,
-        mistakesToSave.filter((question) => reusable.has(question.moveSequenceId)),
-      );
-      return saved.sort((a, b) => a.ply - b.ply);
-    }
+  const admin = createAdminClient();
+
+  // Tek insert: sequence'lerin ya hepsi oluşur ya hiçbiri.
+  const created = await createMoveSequences(admin, sequencesToCreate);
+  if (created.length !== sequencesToCreate.length) throw new Error(SAVE_REVIEW_QUESTIONS_ERROR);
+
+  const saved = await upsertGameAnalysisMistakes(input.supabase, mistakesToSave);
+  if (saved.length !== mistakesToSave.length) {
+    // Yeni sequence'lere bağlı bir hata yok; boşta kalmasınlar diye silinirler.
+    await deleteMoveSequences(
+      admin,
+      created.map((sequence) => sequence.id),
+    );
+    throw new Error(SAVE_REVIEW_QUESTIONS_ERROR);
   }
 
-  // Eklenen kayıtlar geri döndürlür.
-  const saved = await upsertGameAnalysisMistakes(input.supabase, mistakesToSave);
+  // Eklenen kayıtlar geri döndürülür.
   return saved.sort((a, b) => a.ply - b.ply);
 }

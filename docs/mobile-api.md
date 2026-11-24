@@ -362,6 +362,10 @@ curl -s "$API/http/game-analysis/1f0a2c3e-4b5d-11ef-8a7b-6cfe544c0428" -H "Autho
 Saves an analysis computed on the device, creates the mistakes for `username`'s moves, and returns the same shape as
 `GET /http/game-analysis/{gameId}`. Calling it again for the same game replaces the analysis.
 
+The analysis and its mistakes are saved together. If the mistakes cannot be saved, the request fails with
+`500 Failed to save the review questions`. A new analysis is then not kept, so `GET` still returns `null` and the game
+can be analyzed again. An analysis saved before keeps its earlier mistakes.
+
 The server validates the analysis strictly. For results that match the web, port the web's pipeline:
 
 - `features/game-analysis/utilities/analyze-pgn-with-stockfish.ts`: Stockfish passes, depth 14 scan, depth 20 verify,
@@ -416,7 +420,7 @@ position, it must differ from `bestUci` and `playedUci`, and the SAN must match.
 | 400    | `gameId is required` · `gameId must be 100 characters or fewer` · `pgn is required` · `pgn must be 100000 characters or fewer`                   |
 | 400    | `username must be 50 characters or fewer` · `Invalid or empty PGN` · `Games longer than 1000 plies are not supported` · `Invalid local analysis` |
 | 401    | `Unauthorized`                                                                                                                                   |
-| 500    | `Failed to save game analysis`                                                                                                                   |
+| 500    | `Failed to save game analysis` · `Failed to read game analysis` · `Failed to save the review questions`                                          |
 
 ```bash
 curl -s -X POST "$API/http/game-analysis/analyze-game/stockfish" -H "Authorization: Bearer $TOKEN" \

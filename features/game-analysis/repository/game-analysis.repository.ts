@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { type DbGameAnalysis, toGameAnalysis } from "@/features/game-analysis/mapper/game-analysis.mapper";
-import type { GameAnalysisSource } from "@/features/game-analysis/types/game-analysis-source";
-import type { GameAnalysis } from "@/features/game-analysis/types/game-analysis";
 import type { CreateGameAnalysisData } from "@/features/game-analysis/types/create-game-analysis-data";
+import type { GameAnalysis } from "@/features/game-analysis/types/game-analysis";
+import type { GameAnalysisSource } from "@/features/game-analysis/types/game-analysis-source";
 
 export async function findByUserSourceAndGameId(
   supabase: SupabaseClient,
@@ -25,6 +25,29 @@ export async function findByUserSourceAndGameId(
   }
 
   return toGameAnalysis(data as DbGameAnalysis);
+}
+
+/** Unlike the finder above, throws when the read fails, so a failed read is never taken for "no analysis". */
+export async function existsByUserSourceAndGameId(
+  supabase: SupabaseClient,
+  userId: string,
+  source: GameAnalysisSource,
+  gameId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("game_analyses")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("source", source)
+    .eq("game_id", gameId)
+    .maybeSingle();
+
+  if (error) {
+    console.error("game-analysis.repository.existsByUserSourceAndGameId error:", error);
+    throw new Error("Failed to read game analysis");
+  }
+
+  return data !== null;
 }
 
 export async function upsert(supabase: SupabaseClient, input: CreateGameAnalysisData): Promise<GameAnalysis | null> {

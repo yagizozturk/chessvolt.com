@@ -42,10 +42,7 @@ export async function findByIds(supabase: SupabaseClient, ids: string[]): Promis
   return (data ?? []).map((row) => toMoveSequence(row));
 }
 
-export async function createMany(
-  supabase: SupabaseClient,
-  inputs: CreateMoveSequenceInput[],
-): Promise<MoveSequence[]> {
+export async function createMany(supabase: SupabaseClient, inputs: CreateMoveSequenceInput[]): Promise<MoveSequence[]> {
   if (inputs.length === 0) return [];
 
   const { data, error } = await supabase
@@ -69,6 +66,19 @@ export async function createMany(
   }
 
   return data.map((row) => toMoveSequence(row));
+}
+
+export async function removeMany(supabase: SupabaseClient, ids: string[]): Promise<boolean> {
+  if (ids.length === 0) return true;
+
+  const { error } = await supabase.from("move_sequences").delete().in("id", ids);
+
+  if (error) {
+    console.error("move-sequence.repository.removeMany error:", error);
+    return false;
+  }
+
+  return true;
 }
 
 export async function update(
