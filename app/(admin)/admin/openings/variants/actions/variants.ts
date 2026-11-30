@@ -8,6 +8,10 @@ import type {
   UpdateOpeningVariantInput,
 } from "@/features/openings/repository/opening-variant.repository";
 import {
+  type CreateOpeningVariantErrorCode,
+  createOpeningVariantFromPgn,
+} from "@/features/openings/services/create-opening-variant.service";
+import {
   createOpeningVariant,
   deleteOpeningVariant,
   getMaxSortKeyByOpeningId,
@@ -64,66 +68,42 @@ function mergeGoalsFromForm(
   );
 }
 
+const CREATE_ERROR_REDIRECT: Record<CreateOpeningVariantErrorCode, string> = {
+  missing_opening_id: "missing_fields",
+  missing_pgn: "missing_fields",
+  invalid_pgn: "invalid_pgn",
+  invalid_goals: "invalid_goals_json",
+  opening_not_found: "opening_not_found",
+  create_failed: "create_failed",
+};
+
 export async function createOpeningVariantAction(formData: FormData) {
   const { supabase } = await getAdminUser();
 
-  const openingId = formData.get("openingId") as string;
-  const rawPgn = (formData.get("pgn") as string)?.trim();
-  const initialPly = parseAdminPly(formData, "initialPly");
-  const displayPly = parseAdminPly(formData, "displayPly");
-  const title = (formData.get("title") as string) || null;
-  const description = (formData.get("description") as string) || null;
   const sortKey = parseInt((formData.get("sortKey") as string)?.trim() ?? "", 10);
-
-  if (!openingId?.trim() || !rawPgn || Number.isNaN(sortKey)) {
+  if (Number.isNaN(sortKey)) {
     redirect(newVariantUrl(formData, "missing_fields"));
   }
 
-  const pgn = normalizeLichessPgnComments(rawPgn);
-  const moves = getUciMovesFromPgnAfterPly(pgn, initialPly);
-  if (!moves) {
-    redirect(newVariantUrl(formData, "invalid_pgn"));
-  }
-
-  const initialFen =
-    (formData.get("initialFen") as string)?.trim() ||
-    getFenFromPgnAtPly(pgn, initialPly) ||
-    DEFAULT_START_FEN;
-  const displayFen =
-    (formData.get("displayFen") as string)?.trim() ||
-    getFenFromPgnAtPly(pgn, displayPly) ||
-    null;
-
-  const goals = mergeGoalsFromForm(
-    pgn,
-    initialFen,
-    moves,
-    initialPly,
-    formData,
-    newVariantUrl(formData, "invalid_goals_json"),
-  );
-
-  const input: CreateOpeningVariantInput = {
-    openingId: openingId.trim(),
+  const result = await createOpeningVariantFromPgn(supabase, {
+    openingId: (formData.get("openingId") as string | null) ?? "",
+    pgn: (formData.get("pgn") as string | null) ?? "",
+    title: (formData.get("title") as string | null) || null,
+    description: (formData.get("description") as string | null) || null,
+    initialPly: parseAdminPly(formData, "initialPly"),
+    displayPly: parseAdminPly(formData, "displayPly"),
     sortKey,
-    title: title || null,
-    description: description || null,
-    initialPly,
-    moves,
-    pgn,
-    initialFen,
-    displayFen,
-    goals,
-  };
-
-  const variant = await createOpeningVariant(supabase, input);
-  if (!variant) {
-    redirect(newVariantUrl(formData, "create_failed"));
+    initialFen: (formData.get("initialFen") as string | null) || null,
+    displayFen: (formData.get("displayFen") as string | null) || null,
+    goals: (formData.get("goalsJson") as string | null) ?? null,
+  });
+  if (!result.ok) {
+    redirect(newVariantUrl(formData, CREATE_ERROR_REDIRECT[result.code]));
   }
 
   revalidatePath("/admin/openings");
-  revalidatePath(`/admin/openings/main-opening/${variant.openingId}`);
-  redirect(`/admin/openings/variants/${variant.id}`);
+  revalidatePath(`/admin/openings/main-opening/${result.openingId}`);
+  redirect(`/admin/openings/variants/${result.variantId}`);
 }
 
 export async function bulkCreateVariantsAction(jsonData: string) {
