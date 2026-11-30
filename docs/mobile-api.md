@@ -7,7 +7,7 @@ types in the files named next to each type below.
 Mobile v1.0 scope: sign-in, onboarding, profile, game analysis (Chess.com / Lichess) and Volt Tracker for game
 mistakes. Puzzle and opening endpoints are documented where they share a route, but the app does not need them yet.
 
-Last updated: 2026-11-23.
+Last updated: 2026-11-30.
 
 ---
 
@@ -35,8 +35,12 @@ type ApiResponse<T> = {
   success: boolean;
   data?: T; // present when success is true
   error?: string; // present when success is false; human-readable English
+  code?: string; // only on errors the app has to react to, see below
 };
 ```
+
+`code` is a stable, machine-readable reason. Branch on `code`, never on the `error` text. Today only
+`DELETE /http/account` sets it (`apple_reauth_required`, `admin_account`, `unavailable`, `failed`).
 
 The `data` types below describe `data` only. Two older routes (attempts and attempt events) nest a second `success`
 flag inside `data`; their sections show it.
@@ -57,8 +61,9 @@ flag inside `data`; their sections show it.
 
 ### Authentication
 
-1. Sign the user in with `@supabase/supabase-js` in the app (email/password or OAuth), with `autoRefreshToken: true`
-   and a persistent storage adapter.
+1. Sign the user in with `@supabase/supabase-js` in the app (email/password, OAuth, or native Sign in with Apple with
+   `expo-apple-authentication` + `supabase.auth.signInWithIdToken({ provider: "apple", token })`), with
+   `autoRefreshToken: true` and a persistent storage adapter.
 2. Send the current `session.access_token` as `Authorization: Bearer <token>` on every request.
 3. On `401`, refresh once (`supabase.auth.refreshSession()`) and retry. If it is still `401`, sign the user out.
 
@@ -97,6 +102,7 @@ All endpoints require a signed-in user.
 | POST   | [`/http/onboarding/complete`](#post-httponboardingcomplete)                                      | Finish onboarding and set the initial rating          |
 | GET    | [`/http/game-analysis/chesscom-games`](#get-httpgame-analysischesscom-games)                     | Recent Chess.com games of a username                  |
 | GET    | [`/http/game-analysis/lichess-games`](#get-httpgame-analysislichess-games)                       | Recent Lichess games of a username                    |
+| GET    | [`/http/game-analysis/analyzed?gameIds=`](#get-httpgame-analysisanalyzedgameids)                 | Which games of a list are analyzed                    |
 | GET    | [`/http/game-analysis/{gameId}`](#get-httpgame-analysisgameid)                                   | Saved analysis of one game                            |
 | POST   | [`/http/game-analysis/analyze-game/stockfish`](#post-httpgame-analysisanalyze-gamestockfish)     | Save an on-device engine analysis                     |
 | GET    | [`/http/game-analysis/analyze-game?gameId=`](#get-httpgame-analysisanalyze-gamegameid)           | Same as `GET /http/game-analysis/{gameId}`            |
@@ -120,6 +126,8 @@ All endpoints require a signed-in user.
 
 1. List games with `GET /http/game-analysis/chesscom-games?username=…` and/or
    `GET /http/game-analysis/lichess-games?username=…`, using `chesscomUsername` / `lichessUsername` from the profile.
+   To mark the analyzed ones, send the page's game ids in one `GET /http/game-analysis/analyzed?gameIds=…` request.
+   Do not call `GET /http/game-analysis/{gameId}` per game for this.
 2. Open a game: `GET /http/game-analysis/{gameId}` with the Chess.com `uuid` or the Lichess `id`.
    - `data` is not `null`: show it. It was analyzed before, on web or mobile.
    - `questions` is empty although `criticalMoments` has moments of the player's color with a non-empty `bestUci`:
@@ -138,7 +146,8 @@ All endpoints require a signed-in user.
 2. Set up the board from `moveSequence.initialFen`. The player has to find `moveSequence.moves`, the engine's best move
    in UCI. It is always one move for mistakes. The game analysis screen also accepts the critical moment's
    `alternativeUci` when it exists (`GET /http/game-analysis/{gameId}`, moment with the same `ply`).
-3. Record the attempt against `volt.sequenceId`. This is the same flow the web uses for puzzles:
+3. Record the attempt against `volt.sequenceId`. This is the same flow the web uses for puzzles and, since 2026-11-30,
+   on its game review screen (`features/game-analysis/components/game-analysis-controller.tsx`):
    - start: `POST /http/move-sequence/{sequenceId}/attempt` `{ "status": "started" }` → `attemptId`
    - wrong move: same route with `status: "started"` and the counters so far. The attempt stays open.
    - solved: same route with `status: "completed"`, the final counters and
@@ -149,8 +158,19 @@ All endpoints require a signed-in user.
 
 ### Deleting the account
 
-`DELETE /http/account`, then clear the local session with `supabase.auth.signOut({ scope: "local" })`. The user's
-tokens stop working right away.
+1. Ask the user to confirm.
+2. If the user signed in with Apple, re-authorize right before deleting:
+   `AppleAuthentication.signInAsync({ requestedScopes: [] })` and take `credential.authorizationCode`. The code is
+   single-use and expires after 5 minutes, so request it immediately before the call, never ahead of time.
+3. `DELETE /http/account` with `{ "appleAuthorizationCode": "<code>" }` for Apple users, or no body otherwise.
+4. On `400` with `code: "apple_reauth_required"`, the account has an Apple identity but no code was sent. Run step 2
+   and retry. This can also happen to a user who signed in another way when Supabase linked an Apple identity with the
+   same email, so check `code` instead of remembering how the user signed in.
+5. On success, clear the local session with `supabase.auth.signOut({ scope: "local" })`. The user's tokens stop
+   working right away.
+
+The server uses the code to revoke the user's Apple tokens (App Store guideline 5.1.1(v)) and then deletes the account.
+If Apple rejects the code or cannot be reached, the account is still deleted and the server logs the failure.
 
 ---
 
@@ -288,8 +308,10 @@ curl -s -X POST "$API/http/onboarding/complete" -H "Authorization: Bearer $TOKEN
 
 ## Game analysis
 
-Analyses and mistakes are stored per user and game id. Stored rows always have `source: "chesscom"`, Lichess games
-included, so do not use `source` to tell platforms apart.
+Analyses and mistakes are stored per user and game id. Since 2026-11-30 a mistake's `source` is the platform the game
+was played on (`"chesscom"` or `"lichess"`). The server takes it from the PGN's `[Site]` tag, or else from the shape of
+the game id. Older Lichess mistakes are fixed by a migration. The analysis itself is still stored under `"chesscom"` for
+every platform; the API never returns that value.
 
 ### GET /http/game-analysis/chesscom-games
 
@@ -340,6 +362,38 @@ The 10 most recent Lichess games of a username. There is no paging.
 
 ```bash
 curl -s "$API/http/game-analysis/lichess-games?username=DrNykterstein" -H "Authorization: Bearer $TOKEN"
+```
+
+### GET /http/game-analysis/analyzed?gameIds=
+
+Whether each game of a list has a saved analysis of the signed-in user: the "analyzed" mark of the game list in one
+request.
+
+- **Auth:** required
+- **Query:**
+
+```ts
+type AnalyzedGamesQuery = {
+  gameIds: string; // comma-separated Chess.com uuids and/or Lichess ids; 1–50 ids, each at most 100 characters
+};
+```
+
+Ids are trimmed, and empty items and duplicates are dropped before the limits are checked.
+
+- **Success `data`:** `Record<string, boolean>`, with one key per requested id: `true` when it has an analysis. An
+  analysis whose mistakes were lost still counts as `true`; the game screen offers "Analyze Again" for it (see
+  [Analyzing a game](#analyzing-a-game)).
+
+| Status | `error`                                                                                                         |
+| ------ | --------------------------------------------------------------------------------------------------------------- |
+| 400    | `gameIds is required` · `gameIds must contain 50 ids or fewer` · `Each game id must be 100 characters or fewer` |
+| 401    | `Unauthorized`                                                                                                  |
+| 500    | `Failed to read game analyses`                                                                                  |
+
+```bash
+curl -s "$API/http/game-analysis/analyzed?gameIds=1f0a2c3e-4b5d-11ef-8a7b-6cfe544c0428,q7ZvsdUF" \
+  -H "Authorization: Bearer $TOKEN"
+# {"success":true,"data":{"1f0a2c3e-4b5d-11ef-8a7b-6cfe544c0428":true,"q7ZvsdUF":false}}
 ```
 
 ### GET /http/game-analysis/{gameId}
@@ -663,19 +717,42 @@ Permanently deletes the user and all of their data: profile, rating, Volt Tracke
 This cannot be undone, so ask the user to confirm first. Afterwards the access and refresh tokens no longer work; call
 `supabase.auth.signOut({ scope: "local" })` and go back to the sign-in screen. Admin accounts cannot be deleted.
 
-- **Auth:** required
-- **Request:** none
-- **Success `data`:** `{ deleted: true }`
+Accounts with a Sign in with Apple identity need a fresh Apple authorization code. The server exchanges it with Apple
+and revokes the user's Apple tokens before deleting. See [Deleting the account](#deleting-the-account) for the flow.
 
-| Status | `error`                                                                                                    |
-| ------ | ---------------------------------------------------------------------------------------------------------- |
-| 401    | `Unauthorized`                                                                                             |
-| 403    | `Admin accounts cannot be deleted. Remove the admin role from this account first.`                         |
-| 500    | `Could not delete your account. Please try again.` (also when the database blocks it; see the notes below) |
-| 503    | `Account deletion is not available right now.` (the server is missing its Supabase service key)            |
+- **Auth:** required
+- **Body:** optional; the web sends none
+
+```ts
+type DeleteAccountBody = {
+  // Required when the account has an Apple identity, ignored otherwise.
+  // From AppleAuthentication.signInAsync() right before this call; single-use, valid for 5 minutes.
+  appleAuthorizationCode?: string | null; // at most 1000 characters
+};
+```
+
+- **Success `data`:** `{ deleted: true }`. A failed Apple revocation (expired or used code, Apple unreachable) does
+  not fail the request: the account is deleted and the server logs the failure.
+
+| Status | `code`                  | `error`                                                                                                    |
+| ------ | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 400    | `apple_reauth_required` | `Your account uses Sign in with Apple. Delete it from the ChessVolt iOS app.` Re-authorize and retry       |
+| 400    |                         | `appleAuthorizationCode must be a string` · `appleAuthorizationCode must be 1000 characters or fewer`      |
+| 401    |                         | `Unauthorized`                                                                                             |
+| 403    | `admin_account`         | `Admin accounts cannot be deleted. Remove the admin role from this account first.`                         |
+| 500    | `failed`                | `Could not delete your account. Please try again.` (also when the database blocks it; see the notes below) |
+| 503    | `unavailable`           | `Account deletion is not available right now.` (the server is missing its Supabase service key)            |
+
+The `apple_reauth_required` message is written for web users, who cannot re-authorize with Apple. The app should not
+show it; it should run the re-authorization instead.
 
 ```bash
+# account without Apple
 curl -s -X DELETE "$API/http/account" -H "Authorization: Bearer $TOKEN"
+
+# Sign in with Apple account
+curl -s -X DELETE "$API/http/account" -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"appleAuthorizationCode":"<credential.authorizationCode>"}'
 ```
 
 ---
@@ -790,7 +867,7 @@ type GameAnalysisMistake = {
   gameAnalysisId: string | null;
   moveSequenceId: string | null; // the practice sequence (position + best move)
   gameId: string;
-  source: string; // always "chesscom", see "Game analysis"
+  source: string; // "chesscom" | "lichess", the game's platform; see "Game analysis"
   title: string; // "Played Bc4"
   ply: number; // matches CriticalMoment.ply
   quality: "mistake" | "blunder"; // a "miss" moment is saved as "mistake"
@@ -968,6 +1045,9 @@ type OpeningVariant = {
   `supabase/migrations/20261123140000_cascade_user_data_on_account_delete.sql` (ON DELETE CASCADE on the user
   tables). Until that migration is applied, the call answers `500`. Admin accounts are refused with `403`; only admins
   write blog posts, and `blog_posts.author_id` stays `RESTRICT`.
+- **Apple token revocation needs server configuration.** `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` and
+  `APPLE_CLIENT_ID` (`com.chessvolt.app`) must be set on the server. Without them, deletion still works but the Apple
+  tokens are not revoked, and the server reports an error for each such deletion.
 - **The rating only changes when a puzzle attempt is saved.** Game mistakes and openings never change it, and no
   endpoint sets it directly; see [Practice attempts](#practice-attempts).
 - **The web's page cache is not refreshed by the API.** The web Server Actions call `revalidatePath` after changes;

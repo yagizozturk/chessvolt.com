@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import VoltBoard, { type VoltBoardHandle } from "@/components/boards/volt-board/volt-board";
+import type { SequenceVoltScoring } from "@/components/calculator/volt-calculator/get-sequence-volt-score";
+import type { VoltScoreResult } from "@/components/calculator/volt-calculator/volt.types";
 import { SolveSuccessDialog } from "@/components/solve-success-dialog/solve-success-dialog";
 import { Button } from "@/components/ui/button";
 import { Confetti } from "@/components/ui/confetti";
@@ -27,9 +29,12 @@ import { getMistakesByPly } from "@/features/game-analysis/utilities/get-mistake
 import { getRatingLabel } from "@/features/game-analysis/utilities/get-rating-label";
 import { hasMissingReviewQuestions } from "@/features/game-analysis/utilities/has-missing-review-questions";
 import { MAX_HINT_COUNT } from "@/features/move-sequence/hooks/use-move-sequence-controller";
+import { DEFAULT_PUZZLE_RATING } from "@/features/puzzle/constants/puzzle-rating.constants";
 import { FavoriteButton } from "@/features/user-favorites/components/favorite-button";
+import { useSequenceAttempt } from "@/features/user-sequence-attempt/hooks/use-sequence-attempt";
 import type { MoveSequenceCompleteDialogStats } from "@/features/user-sequence-attempt/types/sequence-complete-dialog-stats";
 import {
+  type AttemptPayload,
   createAttemptPayload,
   createSequenceCompleteStats,
 } from "@/features/user-sequence-attempt/utilities/create-attempt-payload";
@@ -44,6 +49,9 @@ import animationData from "@/public/images/animations/animation-rocjet-launch.js
 
 // Diğer iyi hamle success dialog açılmadan önce bu süre kadar board'da kalır.
 const ALTERNATIVE_REVEAL_DURATION_MS = 2500;
+
+// Hata sekansları tek hamle; Volt Tracker da hataları puzzle varsayılan rating'iyle puanlar (volt-tracker.service).
+const MISTAKE_VOLT_SCORING: SequenceVoltScoring = { totalMoveCount: 1, rating: DEFAULT_PUZZLE_RATING };
 
 // Oyuncunun hataları analizde var ama soruları kaydedilmemişse "No mistakes" yerine gösterilir.
 const MISSING_QUESTIONS_MESSAGE = "This game's mistakes were not saved. Analyze it again.";
@@ -101,6 +109,8 @@ export default function GameAnalysisController({
   const [solved, setSolved] = useState(false);
   const [successOpen, setSuccessOpen] = useState(false);
   const [completionStats, setCompletionStats] = useState<MoveSequenceCompleteDialogStats | null>(null);
+  const [completionVoltScore, setCompletionVoltScore] = useState<VoltScoreResult | null>(null);
+  const [isVoltScoreShowing, setIsVoltScoreShowing] = useState(false);
   const [nextMistakeId, setNextMistakeId] = useState<string | null>(null);
   const [alternativeReveal, setAlternativeReveal] = useState<AlternativeReveal | null>(null);
   const successDialogTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -257,6 +267,8 @@ export default function GameAnalysisController({
     setHintCount(0);
     setSuccessOpen(false);
     setCompletionStats(null);
+    setCompletionVoltScore(null);
+    setIsVoltScoreShowing(false);
     setNextMistakeId(null);
     setAlternativeReveal(null);
     startedAtRef.current = Date.now();
@@ -290,6 +302,26 @@ export default function GameAnalysisController({
   const boardFen = activeMistake?.moment.fen ?? game?.fen ?? null;
   const progressValue = mistakes.length > 0 ? Math.round((completedMistakeIds.size / mistakes.length) * 100) : 0;
   const isActiveMistakeFavorited = activeMistake ? favoritedMistakeIds.has(activeMistake.mistake.id) : false; // Seçili hatanın favori mi değil mi bilgisini tutar. Button için
+
+  // ================================================================================================
+  // Her hata çözümü, mobildeki gibi hatanın move sequence'ine bir attempt olarak kaydedilir (Volt skoru bundan
+  // hesaplanır). Attempt ilk hamlede başlar; boardKey her yeni hata/tekrar için yeni attempt demektir.
+  // Sequence'i olmayan eski hatalarda kayıt yapılmaz. Oyun hataları rating'i değiştirmez.
+  // ================================================================================================
+  const { updateAttemptResults, recordEvent } = useSequenceAttempt(
+    activeMistake?.mistake.moveSequenceId ?? null,
+    boardKey,
+  );
+
+  function getAttemptPayload(): AttemptPayload {
+    return createAttemptPayload(
+      correctMoveCountRef.current,
+      wrongMoveCountRef.current,
+      totalHintCountRef.current,
+      maxCorrectStreakRef.current,
+      startedAtRef.current == null ? null : Date.now() - startedAtRef.current,
+    );
+  }
 
   // Timer ve bekleyen dialog timeout'u için kullanılır.
   useEffect(() => {
@@ -343,11 +375,15 @@ export default function GameAnalysisController({
     if (move.uci === bestUci || (alternativeUci != null && move.uci === alternativeUci)) {
       correctMoveCountRef.current += 1;
       updateCorrectStreak(currentCorrectStreakRef, maxCorrectStreakRef);
+      void recordEvent({ eventType: "move", moveUci: move.uci, expectedUci: bestUci, isCorrect: true });
       return true;
     }
 
     wrongMoveCountRef.current += 1;
     currentCorrectStreakRef.current = 0;
+    void recordEvent({ eventType: "move", moveUci: move.uci, expectedUci: bestUci, isCorrect: false });
+    // Yanlış hamle attempt'i bitirmez; sayaçlar ara kayıt olarak yazılır (puzzle'daki gibi).
+    void updateAttemptResults("started", getAttemptPayload());
     return false;
   }
 
@@ -369,18 +405,13 @@ export default function GameAnalysisController({
     const earlier = mistakesByPly.slice(0, activeIndex);
     const remaining = [...later, ...earlier].filter((item) => !nextCompleted.has(item.mistake.id));
 
+    const attemptPayload = getAttemptPayload();
+    const isFavorited = favoritedMistakeIds.has(activeMistake.mistake.id);
     setNextMistakeId(remaining[0]?.mistake.id ?? null);
-    setCompletionStats(
-      createSequenceCompleteStats(
-        createAttemptPayload(
-          correctMoveCountRef.current,
-          wrongMoveCountRef.current,
-          totalHintCountRef.current,
-          maxCorrectStreakRef.current,
-          startedAtRef.current == null ? null : Date.now() - startedAtRef.current,
-        ),
-      ),
-    );
+    setCompletionStats(createSequenceCompleteStats(attemptPayload));
+    setCompletionVoltScore(null);
+    setIsVoltScoreShowing(isFavorited);
+    void saveCompletedAttempt(attemptPayload, isFavorited);
 
     // İki iyi hamleden biri bulunduysa diğeri dialog'dan önce gösterilir.
     const { bestUci, bestSan, alternativeUci, alternativeSan } = activeMistake.moment;
@@ -410,6 +441,21 @@ export default function GameAnalysisController({
   }
 
   // ================================================================================================
+  // Çözülen hata attempt olarak kaydedilir. Volt Tracker'daki hatalar için yeni Volt skoru dialog'da gösterilir.
+  // ================================================================================================
+  async function saveCompletedAttempt(attemptPayload: AttemptPayload, isFavorited: boolean) {
+    await recordEvent({ eventType: "complete" });
+
+    const voltScoreResult = await updateAttemptResults("completed", {
+      ...attemptPayload,
+      ...(isFavorited ? { voltScore: MISTAKE_VOLT_SCORING } : {}),
+    });
+
+    setCompletionVoltScore(voltScoreResult);
+    setIsVoltScoreShowing(false);
+  }
+
+  // ================================================================================================
   // Dialog'daki next mistake butonu.
   // ================================================================================================
   function handleNextMistake() {
@@ -425,6 +471,11 @@ export default function GameAnalysisController({
     setHintCount(nextHintCount);
     totalHintCountRef.current += 1;
     boardRef.current?.showHint(nextHintCount);
+    void recordEvent({
+      eventType: "hint",
+      hintLevel: nextHintCount as 1 | 2,
+      expectedUci: activeMistake.moment.bestUci,
+    });
   }
 
   return (
@@ -438,6 +489,8 @@ export default function GameAnalysisController({
         buttonLabel={nextMistakeId ? "Next mistake" : "Back to analysis"}
         onContinue={nextMistakeId ? handleNextMistake : undefined}
         stats={completionStats}
+        voltScore={completionVoltScore}
+        isVoltScoreShowing={isVoltScoreShowing}
       />
 
       {successOpen ? (

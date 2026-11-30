@@ -28,6 +28,7 @@ export async function saveReviewQuestions(input: {
   userId: string;
   username: string;
   pgn: string;
+  /** The platform the game was played on; saved as each mistake's source. */
   source: GameAnalysisSource;
   gameId: string;
   gameAnalysisId: string;

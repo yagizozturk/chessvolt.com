@@ -23,7 +23,10 @@ export async function saveGameAnalysisWithMistakes(input: {
   userId: string;
   username: string;
   pgn: string;
+  /** Key of the analysis row; every analysis is stored as "chesscom", Lichess games included. */
   source: GameAnalysisSource;
+  /** The platform the game was played on, saved on each mistake (getGamePlatform). */
+  platform: GameAnalysisSource;
   gameId: string;
   analysis: GameAnalysisResponseData;
 }): Promise<GameAnalysisWithMistakes> {
@@ -40,7 +43,7 @@ export async function saveGameAnalysisWithMistakes(input: {
       userId,
       username: input.username,
       pgn: input.pgn,
-      source,
+      source: input.platform,
       gameId,
       gameAnalysisId: saved.id,
       moments: analysis.criticalMoments,

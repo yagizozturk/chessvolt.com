@@ -1,10 +1,12 @@
 import { errorResponse, requireAuth, successResponse, withErrorHandler } from "@/api-client/route-handler";
 import { MAX_GAME_ID_LENGTH, MAX_GAME_PLIES, MAX_PGN_LENGTH } from "@/features/game-analysis/constants/analysis-limits";
 import { saveGameAnalysisWithMistakes } from "@/features/game-analysis/services/save-game-analysis-with-mistakes.service";
+import { getGamePlatform } from "@/features/game-analysis/utilities/get-game-platform";
 import { parseAnalysis } from "@/features/game-analysis/utilities/parse-analysis";
 import { MAX_PLATFORM_USERNAME_LENGTH } from "@/features/profile/constants/profile-limits";
 import { getMovesFromPgn } from "@/lib/chess/getMovesFromPgn";
 
+// Analizin anahtarı: tüm analizler bu kaynakla kaydedilir ve okunur (Lichess dahil). Hatalara gerçek platform yazılır.
 const SOURCE = "chesscom" as const;
 
 // ================================================================================================
@@ -52,6 +54,7 @@ async function handlePOST(req: Request) {
     username,
     pgn,
     source: SOURCE,
+    platform: getGamePlatform(gameId, pgn),
     gameId,
     analysis,
   });

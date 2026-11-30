@@ -14,7 +14,11 @@ import type { PuzzleAttemptStatus } from "@/features/user-sequence-attempt/types
 
 type AttemptCounters = Omit<UpdateSequenceAttemptPayload, "attemptId" | "status">;
 
-export function useSequenceAttempt(sequenceId: string, replayKey = 0) {
+/**
+ * Records attempts on one move sequence. With a null `sequenceId` (a game mistake whose sequence was deleted) every
+ * call is a no-op, so the board still works without saving anything.
+ */
+export function useSequenceAttempt(sequenceId: string | null, replayKey = 0) {
   const attemptIdRef = useRef<string | null>(null);
   const startPromiseRef = useRef<Promise<string | null> | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -36,6 +40,7 @@ export function useSequenceAttempt(sequenceId: string, replayKey = 0) {
 
   /** Creates the attempt row on first user action (move, hint, etc.), not on page load. */
   const ensureAttemptStarted = useCallback(async (): Promise<string | null> => {
+    if (!sequenceId) return null;
     if (attemptIdRef.current) return attemptIdRef.current;
 
     if (!startPromiseRef.current) {
@@ -68,7 +73,7 @@ export function useSequenceAttempt(sequenceId: string, replayKey = 0) {
   const updateAttemptResults = useCallback(
     async (status: PuzzleAttemptStatus, counters?: AttemptCounters): Promise<VoltScoreResult | null> => {
       const attemptId = await ensureAttemptStarted();
-      if (!attemptId) return null;
+      if (!attemptId || !sequenceId) return null;
 
       setIsLoading(true);
       setError(null);
