@@ -176,7 +176,7 @@ function useFakePostgrest(
   return db;
 }
 
-function save(username = "Me") {
+function save(username = "Me", platform: "chesscom" | "lichess" = "chesscom") {
   const supabase = createClient(SUPABASE_URL, "anon-key", {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -187,6 +187,7 @@ function save(username = "Me") {
     username,
     pgn: PGN,
     source: "chesscom",
+    platform,
     gameId: GAME_ID,
     analysis,
   });
@@ -283,6 +284,21 @@ describe("saveGameAnalysisWithMistakes", () => {
       [earlierSequence.id],
     );
     assert.equal(db.rows("game_analysis_mistakes").length, 1);
+  });
+
+  it("saves the game's platform on the mistakes and keeps the analysis under its chesscom key", async (t) => {
+    const db = useFakePostgrest(t);
+
+    const saved = await save("Me", "lichess");
+
+    assert.deepEqual(
+      saved.questions.map((question) => question.source),
+      ["lichess", "lichess"],
+    );
+    assert.deepEqual(
+      db.rows("game_analyses").map((row) => row.source),
+      ["chesscom"],
+    );
   });
 
   it("saves the analysis without questions when no username is sent", async (t) => {
