@@ -156,6 +156,9 @@ Rule of thumb: domain UI → `features/{domain}/components`. Shared chess/UI →
 
 Admin pages live in `app/(admin)/admin/`. Business logic still comes from `features/*/services`.
 
+Import scripts can create puzzles and opening variants without the panel through `POST /http/admin/puzzles` and
+`POST /http/admin/opening-variants`; see `docs/admin-api.md`.
+
 ---
 
 ## Auth & route gating
