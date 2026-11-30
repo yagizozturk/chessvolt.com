@@ -16,6 +16,8 @@ export type ApiResponse<T = unknown> = {
   success: boolean;
   data?: T;
   error?: string;
+  /** Machine-readable reason, only on errors the client has to react to (for example `apple_reauth_required`). */
+  code?: string;
 };
 
 export type AuthenticatedRequest = {
@@ -44,11 +46,12 @@ export function successResponse<T>(data: T, status = 200) {
   );
 }
 
-export function errorResponse(error: string, status = 500): NextResponse<ApiResponse> {
+export function errorResponse(error: string, status = 500, code?: string): NextResponse<ApiResponse> {
   return NextResponse.json<ApiResponse>(
     {
       success: false,
       error,
+      ...(code ? { code } : {}),
     },
     { status },
   );
