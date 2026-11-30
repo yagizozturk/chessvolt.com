@@ -36,7 +36,7 @@ export function OnboardingPlatformUsernameStep({
         <Field className="flex min-w-0 flex-1 flex-col">
           <div className="mb-2 flex h-28 items-center justify-center">
             <Image
-              src="/images/form/chess-com-logo.png"
+              src="/images/form/chess-com-logo-round.png"
               alt="Chess.com"
               width={120}
               height={112}
