@@ -50,6 +50,30 @@ export async function existsByUserSourceAndGameId(
   return data !== null;
 }
 
+/** The ids among `gameIds` the user has an analysis for. Throws when the read fails. */
+export async function findAnalyzedGameIds(
+  supabase: SupabaseClient,
+  userId: string,
+  source: GameAnalysisSource,
+  gameIds: string[],
+): Promise<Set<string>> {
+  if (gameIds.length === 0) return new Set();
+
+  const { data, error } = await supabase
+    .from("game_analyses")
+    .select("game_id")
+    .eq("user_id", userId)
+    .eq("source", source)
+    .in("game_id", gameIds);
+
+  if (error) {
+    console.error("game-analysis.repository.findAnalyzedGameIds error:", error);
+    throw new Error("Failed to read game analyses");
+  }
+
+  return new Set((data as { game_id: string }[]).map((row) => row.game_id));
+}
+
 export async function upsert(supabase: SupabaseClient, input: CreateGameAnalysisData): Promise<GameAnalysis | null> {
   const { data, error } = await supabase
     .from("game_analyses")

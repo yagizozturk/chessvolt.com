@@ -14,3 +14,6 @@ export const MAX_CRITICAL_MOMENTS = 200;
 
 /** Chess.com game uuid (36) or Lichess game id (8). */
 export const MAX_GAME_ID_LENGTH = 100;
+
+/** Game ids per GET /http/game-analysis/analyzed request (the mobile list shows 10 per page). */
+export const MAX_ANALYZED_GAME_IDS = 50;

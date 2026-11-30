@@ -24,6 +24,19 @@ export async function hasGameAnalysis(
 }
 
 // ================================================================================================
+// Her oyun id'si için analizi var mı: { [gameId]: boolean }. Oyun listesi tek istekle işaretlenir.
+// ================================================================================================
+export async function getAnalyzedGames(
+  supabase: SupabaseClient,
+  userId: string,
+  source: GameAnalysisSource,
+  gameIds: string[],
+): Promise<Record<string, boolean>> {
+  const analyzed = await gameAnalysisRepo.findAnalyzedGameIds(supabase, userId, source, gameIds);
+  return Object.fromEntries(gameIds.map((gameId) => [gameId, analyzed.has(gameId)]));
+}
+
+// ================================================================================================
 // Oyun analizini DB'ye kaydetmek için repo ile konuşur.
 // ================================================================================================
 export async function saveGameAnalysis(
