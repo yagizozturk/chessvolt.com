@@ -1,10 +1,9 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-
 import {
   type CreatePuzzleFromPlyErrorCode,
   createPuzzleFromPly,
   parseCreatePuzzleFromPlyBody,
 } from "@/features/puzzle/services/create-puzzle-from-ply.service";
+import { isAdminApiKeyAuthorized } from "@/lib/http/admin-api-key";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -21,23 +20,8 @@ const STATUS_BY_ERROR_CODE: Record<CreatePuzzleFromPlyErrorCode, number> = {
   themes_sync_failed: 500,
 };
 
-function sha256(value: string): Buffer {
-  return createHash("sha256").update(value).digest();
-}
-
-function isAuthorized(req: Request): boolean {
-  const expected = process.env.PUZZLE_IMPORT_API_KEY;
-  if (!expected) return false;
-
-  const header = req.headers.get("authorization") ?? "";
-  const match = header.match(/^Bearer\s+(.+)$/i);
-  if (!match) return false;
-
-  return timingSafeEqual(sha256(match[1]!.trim()), sha256(expected));
-}
-
 export async function POST(req: Request) {
-  if (!isAuthorized(req)) {
+  if (!isAdminApiKeyAuthorized(req)) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 

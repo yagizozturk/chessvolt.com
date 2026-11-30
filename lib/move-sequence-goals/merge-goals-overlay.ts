@@ -48,6 +48,11 @@ export function parseGoalsOverlayJson(raw: string): { overlay: GoalsOverlay | nu
     return { overlay: null, error: "Goals JSON is not valid JSON." };
   }
 
+  return parseGoalsOverlay(parsed);
+}
+
+/** Same as {@link parseGoalsOverlayJson}, for a value that is already parsed (e.g. an API body field). */
+export function parseGoalsOverlay(parsed: unknown): { overlay: GoalsOverlay | null; error: string | null } {
   if (!isRecord(parsed)) {
     return { overlay: null, error: "Goals JSON must be an object." };
   }
