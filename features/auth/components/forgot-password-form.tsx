@@ -35,7 +35,9 @@ export function ForgotPasswordForm({ className, ...props }: React.ComponentProps
     });
 
     if (error) {
-      setError(error.message);
+      // Supabase's messages (e.g. rate limits) can differ between registered and unknown addresses:
+      // show one generic message so the form never reveals whether an account exists.
+      setError("We couldn't send the reset link right now. Please try again in a few minutes.");
       setLoading(false);
       return;
     }
