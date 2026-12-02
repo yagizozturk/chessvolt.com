@@ -130,6 +130,8 @@ export default async function VoltTracker({ searchParams }: { searchParams: Sear
             {(view === "all" || view === "game-reviews") && (
               <UserFavoriteGameAnalysisMistakes
                 favorites={visibleFavorites}
+                userId={user.id}
+                supabase={supabase}
                 emptyMessage={getCategorySearchEmptyMessage(query, "game review questions")}
                 showEmptyMessage={view === "game-reviews"}
               />
