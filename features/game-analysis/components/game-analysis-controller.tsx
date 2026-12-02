@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import VoltBoard, { type VoltBoardHandle } from "@/components/boards/volt-board/volt-board";
-import type { SequenceVoltScoring } from "@/components/calculator/volt-calculator/get-sequence-volt-score";
 import type { VoltScoreResult } from "@/components/calculator/volt-calculator/volt.types";
 import { SolveSuccessDialog } from "@/components/solve-success-dialog/solve-success-dialog";
 import { Button } from "@/components/ui/button";
@@ -15,6 +14,7 @@ import { Confetti } from "@/components/ui/confetti";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { VoltCoach } from "@/components/volt-coach/volt-coach";
+import { MISTAKE_VOLT_SCORING } from "@/features/game-analysis-mistakes/constants/game-analysis-mistake-volt-scoring.constants";
 import type { GameAnalysisMistake } from "@/features/game-analysis-mistakes/types/game-analysis-mistake";
 import { requestGameAnalysis, requestGameAnalysisInsert } from "@/features/game-analysis/api/analyze-game";
 import { BoardPlayerName } from "@/features/game-analysis/components/board-player-name";
@@ -25,11 +25,14 @@ import type { CriticalMoment } from "@/features/game-analysis/types/critical-mom
 import type { GameAnalysisWithMistakes } from "@/features/game-analysis/types/game-analysis-with-mistakes";
 import type { PlatformGame } from "@/features/game-analysis/types/platform-game";
 import { analyzePgnWithStockfish } from "@/features/game-analysis/utilities/analyze-pgn-with-stockfish";
+import {
+  type GameAnalysisFrom,
+  getGameAnalysisBackNavigation,
+} from "@/features/game-analysis/utilities/game-analysis-back-navigation";
 import { getMistakesByPly } from "@/features/game-analysis/utilities/get-mistakes-by-ply";
 import { getRatingLabel } from "@/features/game-analysis/utilities/get-rating-label";
 import { hasMissingReviewQuestions } from "@/features/game-analysis/utilities/has-missing-review-questions";
 import { MAX_HINT_COUNT } from "@/features/move-sequence/hooks/use-move-sequence-controller";
-import { DEFAULT_PUZZLE_RATING } from "@/features/puzzle/constants/puzzle-rating.constants";
 import { FavoriteButton } from "@/features/user-favorites/components/favorite-button";
 import { useSequenceAttempt } from "@/features/user-sequence-attempt/hooks/use-sequence-attempt";
 import type { MoveSequenceCompleteDialogStats } from "@/features/user-sequence-attempt/types/sequence-complete-dialog-stats";
@@ -49,9 +52,6 @@ import animationData from "@/public/images/animations/animation-rocjet-launch.js
 
 // Diğer iyi hamle success dialog açılmadan önce bu süre kadar board'da kalır.
 const ALTERNATIVE_REVEAL_DURATION_MS = 2500;
-
-// Hata sekansları tek hamle; Volt Tracker da hataları puzzle varsayılan rating'iyle puanlar (volt-tracker.service).
-const MISTAKE_VOLT_SCORING: SequenceVoltScoring = { totalMoveCount: 1, rating: DEFAULT_PUZZLE_RATING };
 
 // Oyuncunun hataları analizde var ama soruları kaydedilmemişse "No mistakes" yerine gösterilir.
 const MISSING_QUESTIONS_MESSAGE = "This game's mistakes were not saved. Analyze it again.";
@@ -75,6 +75,8 @@ type GameAnalysisControllerProps = {
   game?: PlatformGame;
   username?: string;
   initialMistakeId?: string | null;
+  /** Gelinen sayfa; geri butonu ve son dialog oraya döner. Yoksa oyun listesine döner. */
+  from?: GameAnalysisFrom;
 };
 
 export default function GameAnalysisController({
@@ -82,7 +84,9 @@ export default function GameAnalysisController({
   game,
   username = "",
   initialMistakeId,
+  from,
 }: GameAnalysisControllerProps) {
+  const { path: backPath, label: backLabel } = getGameAnalysisBackNavigation(from);
   const router = useRouter();
   const boardRef = useRef<VoltBoardHandle>(null);
   const isMobile = useIsMobile();
@@ -162,7 +166,7 @@ export default function GameAnalysisController({
         // Refresh drops the in-memory Chess.com game. With no saved row there is no PGN or FEN, so leave the dead page.
         if (!game) {
           redirecting = true;
-          router.replace("/game-analysis");
+          router.replace(backPath);
         }
       } catch (error) {
         if (!cancelled) console.error(error);
@@ -178,7 +182,7 @@ export default function GameAnalysisController({
     return () => {
       cancelled = true; // Burası cleanup artık. Browser kapanırsa devam etmesin diye.
     };
-  }, [game, gameId, router]);
+  }, [backPath, game, gameId, router]);
 
   // ================================================================================================
   // Stockfish analizini iptal etmek için sayfadan çıkıldığında.
@@ -332,7 +336,7 @@ export default function GameAnalysisController({
   // Geri butonu için kullanılır.
   function handleBack() {
     startTransition(() => {
-      router.push("/game-analysis");
+      router.push(backPath);
     });
   }
 
@@ -485,8 +489,8 @@ export default function GameAnalysisController({
         open={successOpen}
         onOpenChange={setSuccessOpen}
         title={nextMistakeId ? "Mistake solved!" : "Game review complete!"}
-        destinationPath={nextMistakeId ? null : "/game-analysis"}
-        buttonLabel={nextMistakeId ? "Next mistake" : "Back to analysis"}
+        destinationPath={nextMistakeId ? null : backPath}
+        buttonLabel={nextMistakeId ? "Next mistake" : backLabel}
         onContinue={nextMistakeId ? handleNextMistake : undefined}
         stats={completionStats}
         voltScore={completionVoltScore}

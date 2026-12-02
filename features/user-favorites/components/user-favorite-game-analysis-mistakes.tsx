@@ -20,6 +20,7 @@ function buildGameReviewUrl(question: GameAnalysisMistake) {
   const params = new URLSearchParams({
     source: getSourcePlatform(question.source) ?? question.source,
     mistakeId: question.id,
+    from: "favorites",
   });
   return `/game-analysis/${encodeURIComponent(question.gameId)}?${params.toString()}`;
 }
